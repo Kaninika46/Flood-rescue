@@ -241,13 +241,14 @@ def main(
         optimizer, step_size=int(tcfg.get("lr_step", 40)), gamma=float(tcfg.get("lr_gamma", 0.5))
     )
     scaler = torch.amp.GradScaler(device.type, enabled=use_amp)
-    start_epoch, best_loss = 0, float("inf")
+    start_epoch, best_loss, best_score = 0, float("inf"), -1.0
     if state is not None:
         model.load_state_dict(state["model"])
         optimizer.load_state_dict(state["optimizer"])
         scheduler.load_state_dict(state["scheduler"])
         scaler.load_state_dict(state["scaler"])
         start_epoch, best_loss = state["epoch"] + 1, state["best_loss"]
+        best_score = state.get("best_score", -1.0)
         log.info("resuming %s at epoch %d", name, start_epoch)
     epochs = 1 if smoke else int(tcfg["epochs"])
     loss_cfg = tcfg.get("loss", {})
@@ -314,12 +315,29 @@ def main(
                 metrics[f"val/{n}_iou"] = sc.overall.iou
                 metrics[f"val/{n}_recall"] = sc.overall.recall
             run.log_metrics(metrics, step=epoch)
-            if val_loss < best_loss:
-                best_loss = val_loss
+            if task == "flood":
+                # flooded roads are rare, so loss is a poor guide: keep the epoch
+                # with the best flooded-road F1 instead
+                score = scorers["flooded_road"].overall.f1
+                if score != score:  # NaN: no flooded road pixels in the split
+                    score = -1.0
+                improved = score > best_score
+            else:
+                score = -val_loss
+                improved = val_loss < best_loss
+            if improved:
+                best_score = score
                 torch.save(
-                    {**meta, "model": model.state_dict(), "epoch": epoch, "val_loss": val_loss},
+                    {
+                        **meta,
+                        "model": model.state_dict(),
+                        "epoch": epoch,
+                        "val_loss": val_loss,
+                        "score": score,
+                    },
                     best_path,
                 )
+            best_loss = min(best_loss, val_loss)
             tmp = last_path.with_suffix(".tmp")
             torch.save(
                 {
@@ -330,6 +348,7 @@ def main(
                     "scaler": scaler.state_dict(),
                     "epoch": epoch,
                     "best_loss": best_loss,
+                    "best_score": best_score,
                     "tracker": run.resume_info(),
                 },
                 tmp,
@@ -345,7 +364,7 @@ def main(
                 best_loss,
                 time.perf_counter() - start,
             )
-        run.log_summary({"val/best_loss": best_loss})
+        run.log_summary({"val/best_loss": best_loss, "val/best_score": best_score})
 
 
 if __name__ == "__main__":
