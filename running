@@ -1,0 +1,58 @@
+[1mdiff --git a/src/level2_roads/train.py b/src/level2_roads/train.py[m
+[1mindex 08704f0..07a8f8c 100644[m
+[1m--- a/src/level2_roads/train.py[m
+[1m+++ b/src/level2_roads/train.py[m
+[36m@@ -147,6 +147,9 @@[m [mdef run_epoch([m
+     model.train(training)[m
+     total, count = 0.0, 0[m
+     n = len(loader) if not max_batches else min(max_batches, len(loader))[m
+[32m+[m[32m    phase = "training" if training else "validation"[m
+[32m+[m[32m    started = time.perf_counter()[m
+[32m+[m[32m    next_report = started + 15[m
+     if training:[m
+         optimizer.zero_grad(set_to_none=True)[m
+     for i, batch in enumerate(loader):[m
+[36m@@ -172,6 +175,19 @@[m [mdef run_epoch([m
+             update_scorers(task, outputs, batch, scorers)[m
+         total += loss.item()[m
+         count += 1[m
+[32m+[m[32m        now = time.perf_counter()[m
+[32m+[m[32m        if now >= next_report and count < n:[m
+[32m+[m[32m            rate = count / (now - started)[m
+[32m+[m[32m            log.info([m
+[32m+[m[32m                "%s batches %d/%d (%.1f%%), %.2f batches/s, ETA ~%.0fs",[m
+[32m+[m[32m                phase,[m
+[32m+[m[32m                count,[m
+[32m+[m[32m                n,[m
+[32m+[m[32m                100 * count / n,[m
+[32m+[m[32m                rate,[m
+[32m+[m[32m                (n - count) / rate,[m
+[32m+[m[32m            )[m
+[32m+[m[32m            next_report = now + 15[m
+     return total / max(1, count)[m
+ [m
+ [m
+[36m@@ -246,6 +262,7 @@[m [mdef main([m
+         save_config_to=out / "config.yaml",[m
+     ) as run:[m
+         for epoch in range(start_epoch, epochs):[m
+[32m+[m[32m            log.info("%s: starting epoch %d/%d", task, epoch + 1, epochs)[m
+             start = time.perf_counter()[m
+             loader = DataLoader([m
+                 train_ds,[m
+[36m@@ -318,7 +335,14 @@[m [mdef main([m
+             )[m
+             tmp.replace(last_path)[m
+             log.info([m
+[31m-                "epoch %d: train %.4f val %.4f (best %.4f)", epoch, train_loss, val_loss, best_loss[m
+[32m+[m[32m                "%s: epoch %d/%d complete, train %.4f val %.4f (best %.4f), %.1fs",[m
+[32m+[m[32m                task,[m
+[32m+[m[32m                epoch + 1,[m
+[32m+[m[32m                epochs,[m
+[32m+[m[32m                train_loss,[m
+[32m+[m[32m                val_loss,[m
+[32m+[m[32m                best_loss,[m
+[32m+[m[32m                time.perf_counter() - start,[m
+             )[m
+         run.log_summary({"val/best_loss": best_loss})[m
+ [m
